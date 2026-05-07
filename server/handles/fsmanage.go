@@ -2,9 +2,10 @@ package handles
 
 import (
 	"fmt"
-	"github.com/alist-org/alist/v3/internal/task"
 	"io"
 	stdpath "path"
+
+	"github.com/alist-org/alist/v3/internal/task"
 
 	"github.com/alist-org/alist/v3/internal/errs"
 	"github.com/alist-org/alist/v3/internal/fs"
@@ -103,14 +104,29 @@ func FsMove(c *gin.Context) {
 	}
 	if !req.Overwrite {
 		for _, name := range req.Names {
-			if res, _ := fs.Get(c, stdpath.Join(dstDir, name), &fs.GetArgs{NoLog: true}); res != nil {
+			dstPath, err := utils.JoinUnderBase(dstDir, name)
+			if err != nil {
+				common.ErrorResp(c, err, 400)
+				return
+			}
+			if res, _ := fs.Get(c, dstPath, &fs.GetArgs{NoLog: true}); res != nil {
 				common.ErrorStrResp(c, fmt.Sprintf("file [%s] exists", name), 403)
 				return
 			}
 		}
 	}
 	for i, name := range req.Names {
-		err := fs.Move(c, stdpath.Join(srcDir, name), dstDir, len(req.Names) > i+1)
+		srcPath, err := utils.JoinUnderBase(srcDir, name)
+		if err != nil {
+			common.ErrorResp(c, err, 400)
+			return
+		}
+		_, err = utils.JoinUnderBase(dstDir, name)
+		if err != nil {
+			common.ErrorResp(c, err, 400)
+			return
+		}
+		err = fs.Move(c, srcPath, dstDir, len(req.Names) > i+1)
 		if err != nil {
 			common.ErrorResp(c, err, 500)
 			return
@@ -155,7 +171,12 @@ func FsCopy(c *gin.Context) {
 	}
 	if !req.Overwrite {
 		for _, name := range req.Names {
-			if res, _ := fs.Get(c, stdpath.Join(dstDir, name), &fs.GetArgs{NoLog: true}); res != nil {
+			dstPath, err := utils.JoinUnderBase(dstDir, name)
+			if err != nil {
+				common.ErrorResp(c, err, 400)
+				return
+			}
+			if res, _ := fs.Get(c, dstPath, &fs.GetArgs{NoLog: true}); res != nil {
 				common.ErrorStrResp(c, fmt.Sprintf("file [%s] exists", name), 403)
 				return
 			}
@@ -163,7 +184,17 @@ func FsCopy(c *gin.Context) {
 	}
 	var addedTasks []task.TaskExtensionInfo
 	for i, name := range req.Names {
-		t, err := fs.Copy(c, stdpath.Join(srcDir, name), dstDir, len(req.Names) > i+1)
+		srcPath, err := utils.JoinUnderBase(srcDir, name)
+		if err != nil {
+			common.ErrorResp(c, err, 400)
+			return
+		}
+		_, err = utils.JoinUnderBase(dstDir, name)
+		if err != nil {
+			common.ErrorResp(c, err, 400)
+			return
+		}
+		t, err := fs.Copy(c, srcPath, dstDir, len(req.Names) > i+1)
 		if t != nil {
 			addedTasks = append(addedTasks, t)
 		}
@@ -183,6 +214,22 @@ type RenameReq struct {
 	Overwrite bool   `json:"overwrite"`
 }
 
+func canRenamePath(c *gin.Context, reqPath string) bool {
+	meta, err := op.GetNearestMeta(reqPath)
+	if err != nil {
+		if !errors.Is(errors.Cause(err), errs.MetaNotFound) {
+			common.ErrorResp(c, err, 500, true)
+			return false
+		}
+		return true
+	}
+	if meta != nil && meta.Password != "" && common.IsApply(meta.Path, reqPath, meta.PSub) {
+		common.ErrorStrResp(c, "Path is password-protected and cannot be renamed.", 403)
+		return false
+	}
+	return true
+}
+
 func FsRename(c *gin.Context) {
 	var req RenameReq
 	if err := c.ShouldBind(&req); err != nil {
@@ -199,13 +246,24 @@ func FsRename(c *gin.Context) {
 		common.ErrorResp(c, errs.PermissionDenied, 403)
 		return
 	}
+	if !canRenamePath(c, reqPath) {
+		return
+	}
 	perm := common.MergeRolePermissions(user, reqPath)
 	if !common.HasPermission(perm, common.PermRename) {
 		common.ErrorResp(c, errs.PermissionDenied, 403)
 		return
 	}
+	if err := utils.ValidateNameComponent(req.Name); err != nil {
+		common.ErrorResp(c, err, 400)
+		return
+	}
 	if !req.Overwrite {
-		dstPath := stdpath.Join(stdpath.Dir(reqPath), req.Name)
+		dstPath, err := utils.JoinUnderBase(stdpath.Dir(reqPath), req.Name)
+		if err != nil {
+			common.ErrorResp(c, err, 400)
+			return
+		}
 		if dstPath != reqPath {
 			if res, _ := fs.Get(c, dstPath, &fs.GetArgs{NoLog: true}); res != nil {
 				common.ErrorStrResp(c, fmt.Sprintf("file [%s] exists", req.Name), 403)
@@ -251,7 +309,12 @@ func FsRemove(c *gin.Context) {
 		return
 	}
 	for _, name := range req.Names {
-		err := fs.Remove(c, stdpath.Join(reqDir, name))
+		removePath, err := utils.JoinUnderBase(reqDir, name)
+		if err != nil {
+			common.ErrorResp(c, err, 400)
+			return
+		}
+		err = fs.Remove(c, removePath)
 		if err != nil {
 			common.ErrorResp(c, err, 500)
 			return
