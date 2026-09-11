@@ -10,15 +10,16 @@ const (
 
 const (
 	// site
-	VERSION       = "version"
-	SiteTitle     = "site_title"
-	Announcement  = "announcement"
-	AllowIndexed  = "allow_indexed"
-	AllowMounted  = "allow_mounted"
-	RobotsTxt     = "robots_txt"
-	AllowRegister = "allow_register"
-	DefaultRole   = "default_role"
-	UseNewui      = "use_newui"
+	VERSION              = "version"
+	SiteTitle            = "site_title"
+	Announcement         = "announcement"
+	AllowIndexed         = "allow_indexed"
+	AllowMounted         = "allow_mounted"
+	RobotsTxt            = "robots_txt"
+	AllowRegister        = "allow_register"
+	DefaultRole          = "default_role"
+	UseNewui             = "use_newui"
+	FrontendRememberSort = "frontend_remember_sort"
 
 	Logo      = "logo"
 	Favicon   = "favicon"
@@ -52,6 +53,8 @@ const (
 	MaxDevices              = "max_devices"
 	DeviceEvictPolicy       = "device_evict_policy"
 	DeviceSessionTTL        = "device_session_ttl"
+	MetaNotFoundCacheExpire = "meta_not_found_cache_expire"
+	MaxExtractSize          = "max_extract_size"
 
 	// index
 	SearchIndex     = "search_index"
@@ -75,6 +78,12 @@ const (
 
 	// thunder
 	ThunderTempDir = "thunder_temp_dir"
+
+	// guangyapan
+	GuangYaPanTempDir = "guangyapan_temp_dir"
+
+	// 123 open
+	Open123TempDir = "123_open_temp_dir"
 
 	// single
 	Token         = "token"
@@ -126,19 +135,19 @@ const (
 	FTPTLSPublicCertPath = "ftp_tls_public_cert_path"
 
 	// frp
-	FRPEnabled      = "frp_enabled"
-	FRPServerAddr   = "frp_server_addr"
-	FRPServerPort   = "frp_server_port"
-	FRPAuthToken    = "frp_auth_token"
-	FRPProxyName    = "frp_proxy_name"
-	FRPProxyType    = "frp_proxy_type"
-	FRPCustomDomain = "frp_custom_domain"
-	FRPSubdomain    = "frp_subdomain"
-	FRPRemotePort   = "frp_remote_port"
-	FRPLocalPort    = "frp_local_port"
-	FRPTLSEnable    = "frp_tls_enable"
+	FRPEnabled       = "frp_enabled"
+	FRPServerAddr    = "frp_server_addr"
+	FRPServerPort    = "frp_server_port"
+	FRPAuthToken     = "frp_auth_token"
+	FRPProxyName     = "frp_proxy_name"
+	FRPProxyType     = "frp_proxy_type"
+	FRPCustomDomain  = "frp_custom_domain"
+	FRPSubdomain     = "frp_subdomain"
+	FRPRemotePort    = "frp_remote_port"
+	FRPLocalPort     = "frp_local_port"
+	FRPTLSEnable     = "frp_tls_enable"
 	FRPSTCPSecretKey = "frp_stcp_secret_key"
-	FRPStatus       = "frp_status"
+	FRPStatus        = "frp_status"
 
 	// traffic
 	TaskOfflineDownloadThreadsNum         = "offline_download_task_threads_num"
@@ -165,5 +174,6 @@ const (
 
 // ContextKey is the type of context keys.
 const (
-	NoTaskKey = "no_task"
+	NoTaskKey       = "no_task"
+	SkipExistingKey = "skip_existing"
 )
