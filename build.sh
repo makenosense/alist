@@ -26,7 +26,7 @@ elif [ "$1" = "release" ]; then
     git tag -d beta
   fi
   version=$(git describe --abbrev=0 --tags)
-  webVersion=$(wget -qO- -t1 -T2 "https://api.github.com/repos/alist-org/alist-web/releases/latest" | grep "tag_name" | head -n 1 | awk -F ":" '{print $2}' | sed 's/\"//g;s/,//g;s/ //g')
+  webVersion=$(wget -qO- -t1 -T2 "https://api.github.com/repos/makenosense/alist-web/releases/latest" | grep "tag_name" | head -n 1 | awk -F ":" '{print $2}' | sed 's/\"//g;s/,//g;s/ //g')
 else
   version="$1"
   webVersion="dev"
@@ -53,7 +53,7 @@ FetchWebDev() {
 }
 
 FetchWebRelease() {
-  curl --fail --location --retry 3 --connect-timeout 30 https://github.com/alist-org/alist-web/releases/latest/download/dist.tar.gz -o dist.tar.gz
+  curl --fail --location --retry 3 --connect-timeout 30 https://github.com/makenosense/alist-web/releases/latest/download/dist.tar.gz -o dist.tar.gz
   tar -zxvf dist.tar.gz
   rm -rf public/dist
   mv -f dist public
