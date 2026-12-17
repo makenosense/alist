@@ -300,9 +300,11 @@ func resetBackupSequences(tx *gorm.DB) error {
 	if conf.Conf.Database.Type != "postgres" {
 		return nil
 	}
-	prefix := conf.Conf.Database.TablePrefix
-	for _, table := range []string{"users", "roles", "storages", "metas", "labels", "label_file_bindings"} {
-		tableName := prefix + table
+	tables, err := backupSequenceTables(tx)
+	if err != nil {
+		return err
+	}
+	for _, tableName := range tables {
 		var maxID uint64
 		if err := tx.Table(tableName).Select("COALESCE(MAX(id), 0)").Scan(&maxID).Error; err != nil {
 			return err
@@ -315,6 +317,22 @@ func resetBackupSequences(tx *gorm.DB) error {
 		}
 	}
 	return nil
+}
+
+func backupSequenceTables(tx *gorm.DB) ([]string, error) {
+	models := []interface{}{
+		new(model.User), new(model.Role), new(model.Storage),
+		new(model.Meta), new(model.Label), new(model.LabelFileBinding),
+	}
+	tables := make([]string, 0, len(models))
+	for _, value := range models {
+		stmt := &gorm.Statement{DB: tx}
+		if err := stmt.Parse(value); err != nil {
+			return nil, err
+		}
+		tables = append(tables, stmt.Table)
+	}
+	return tables, nil
 }
 
 func restoreBackupWarningSet(warnings []string) []string {
