@@ -332,13 +332,14 @@ func DeleteStorageById(ctx context.Context, id uint) error {
 
 // MustSaveDriverStorage call from specific driver
 func MustSaveDriverStorage(driver driver.Driver) {
-	err := saveDriverStorage(driver)
+	err := SaveDriverStorage(driver)
 	if err != nil {
 		log.Errorf("failed save driver storage: %s", err)
 	}
 }
 
-func saveDriverStorage(driver driver.Driver) error {
+// SaveDriverStorage returns persistence failures to drivers that rotate credentials.
+func SaveDriverStorage(driver driver.Driver) error {
 	storage := driver.GetStorage()
 	addition := driver.GetAddition()
 	str, err := utils.Json.MarshalToString(addition)
@@ -435,4 +436,14 @@ func GetBalancedStorage(path string) driver.Driver {
 		balanceMap.Store(virtualPath, i)
 		return storages[i]
 	}
+}
+
+// GetSingleStorage resolves a quota without advancing the load balancer.
+// Different accounts behind a balanced path need not share a quota.
+func GetSingleStorage(path string) driver.Driver {
+	matches := getStoragesByPath(utils.FixAndCleanPath(path))
+	if len(matches) != 1 {
+		return nil
+	}
+	return matches[0]
 }
