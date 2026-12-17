@@ -215,6 +215,10 @@ func admin(g *gin.RouterGroup) {
 	labelFileBinding.POST("/delete", handles.DelLabelByFileName)
 	labelFileBinding.POST("/restore", handles.RestoreLabelFileBinding)
 
+	backup := g.Group("/backup")
+	backup.GET("/export", handles.ExportBackup)
+	backup.POST("/restore", handles.RestoreBackup)
+
 	session := g.Group("/session")
 	session.GET("/list", handles.ListSessions)
 	session.POST("/evict", handles.EvictSession)
