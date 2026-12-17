@@ -170,18 +170,39 @@ func RestoreBackup(c *gin.Context) {
 		}
 
 		users := make([]model.User, 0, len(req.Data.Users))
+		userIDMap := make(map[uint]uint, len(req.Data.Users))
 		for _, backupUser := range req.Data.Users {
 			var existing model.User
-			err := tx.First(&existing, backupUser.ID).Error
+			err := tx.Where("username = ?", backupUser.Username).First(&existing).Error
+			hasExisting := err == nil
 			if err != nil && err != gorm.ErrRecordNotFound {
 				return err
 			}
-			hasExisting := err == nil
+			if !hasExisting {
+				err = tx.First(&existing, backupUser.ID).Error
+				hasExisting = err == nil
+				if err != nil && err != gorm.ErrRecordNotFound {
+					return err
+				}
+			}
+			if hasExisting {
+				userIDMap[backupUser.ID] = existing.ID
+			} else {
+				userIDMap[backupUser.ID] = backupUser.ID
+			}
+			if hasExisting && !req.Override {
+				continue
+			}
 			user := model.User{
 				ID: backupUser.ID, Username: backupUser.Username,
 				Password: backupUser.Password, BasePath: backupUser.BasePath,
 				Role: backupUser.Role, Disabled: backupUser.Disabled,
 				Permission: backupUser.Permission, SsoID: backupUser.SsoID,
+			}
+			if hasExisting {
+				// Preserve the destination ID when the same username has a
+				// different ID in the backup.
+				user.ID = existing.ID
 			}
 			if backupUser.PwdHash != nil {
 				user.PwdHash = *backupUser.PwdHash
@@ -235,6 +256,11 @@ func RestoreBackup(c *gin.Context) {
 		}
 		if err := backupUpsert(tx, &req.Data.Labels, req.Override, "id"); err != nil {
 			return fmt.Errorf("restore labels: %w", err)
+		}
+		for i := range req.Data.LabelFileBindings {
+			if userID, ok := userIDMap[req.Data.LabelFileBindings[i].UserId]; ok {
+				req.Data.LabelFileBindings[i].UserId = userID
+			}
 		}
 		if err := backupUpsert(tx, &req.Data.LabelFileBindings, req.Override, "id"); err != nil {
 			return fmt.Errorf("restore label file bindings: %w", err)
