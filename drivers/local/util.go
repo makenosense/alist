@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/alist-org/alist/v3/internal/conf"
 	"github.com/alist-org/alist/v3/internal/model"
@@ -49,7 +51,16 @@ func sanitizeFilePath(path string) (string, error) {
 	if !filepath.IsAbs(cleaned) {
 		return "", fmt.Errorf("file path must be absolute: %s", path)
 	}
-	if strings.ContainsAny(cleaned, ";&|`$<>!\n\r\x00") {
+	// Reject any control character (including NUL, CR, LF and other
+	// non-printable bytes) instead of relying on a fixed blacklist, since a
+	// blacklist can be bypassed via alternative encodings or characters that
+	// were not anticipated.
+	for _, r := range cleaned {
+		if r == utf8.RuneError || unicode.IsControl(r) {
+			return "", fmt.Errorf("file path contains invalid characters: %s", path)
+		}
+	}
+	if strings.ContainsAny(cleaned, ";&|`$<>!") {
 		return "", fmt.Errorf("file path contains invalid characters: %s", path)
 	}
 	info, err := os.Stat(cleaned)
@@ -99,6 +110,7 @@ func resizeImageToBufferWithFFmpegGo(inputFile string, width int, outputFormat s
 	err = ffmpeg.Input(inputFile).
 		Output("pipe:", outputArgs). // Output to pipe (stdout)
 		GlobalArgs("-loglevel", "error").
+		GlobalArgs("-protocol_whitelist", "file"). // Restrict ffmpeg to the file protocol only
 		Silent(true).                     // Suppress ffmpeg's own console output
 		WithOutput(outBuffer, os.Stderr). // Capture stdout to outBuffer, stderr to os.Stderr
 		// ErrorToStdOut(). // Alternative: send ffmpeg's stderr to Go's stdout
@@ -158,7 +170,10 @@ func (d *Local) GetSnapshot(videoPath string) (imgData *bytes.Buffer, err error)
 	videoPath = sanitized
 
 	// Run ffprobe to get the video duration
-	jsonOutput, err := ffmpeg.Probe(videoPath)
+	// Restrict ffprobe to the file protocol only, so a crafted path cannot
+	// make it fetch remote resources or read arbitrary local files via
+	// other protocols (http, concat, subfile, pipe, etc.).
+	jsonOutput, err := ffmpeg.Probe(videoPath, ffmpeg.KwArgs{"protocol_whitelist": "file"})
 	if err != nil {
 		return nil, err
 	}
@@ -200,7 +215,8 @@ func (d *Local) GetSnapshot(videoPath string) (imgData *bytes.Buffer, err error)
 	// the seek process.
 	stream := ffmpeg.Input(videoPath, ffmpeg.KwArgs{"ss": ss, "noaccurate_seek": ""}).
 		Output("pipe:", ffmpeg.KwArgs{"vframes": 1, "format": "image2", "vcodec": "mjpeg", "vf": fmt.Sprintf("scale=%d:-1:flags=lanczos", d.thumbPixel)}).
-		GlobalArgs("-loglevel", "error").Silent(true).
+		GlobalArgs("-loglevel", "error").
+		GlobalArgs("-protocol_whitelist", "file").Silent(true).
 		WithOutput(srcBuf, os.Stdout)
 	if err = stream.Run(); err != nil {
 		return nil, err
@@ -225,7 +241,7 @@ func readDir(dirname string) ([]fs.FileInfo, error) {
 func (d *Local) getThumb(file model.Obj) (*bytes.Buffer, *string, error) {
 	fullPath := file.GetPath()
 	thumbPrefix := "alist_thumb_"
-	thumbName := thumbPrefix + utils.GetMD5EncodeStr(fmt.Sprintf("%s:%d", fullPath, d.thumbSize)) + ".png"
+	thumbName := thumbPrefix + utils.GetMD5EncodeStr(fmt.Sprintf("%s:%d", fullPath, d.thumbPixel)) + ".png"
 	if d.ThumbCacheFolder != "" {
 		// skip if the file is a thumbnail
 		if strings.HasPrefix(file.GetName(), thumbPrefix) {

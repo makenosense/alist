@@ -10,14 +10,11 @@ import (
 )
 
 const (
-	authTypeCookie     = "cookie"
-	authTypeAPIKey     = "api_key"
-	openEnvProd        = "prod"
-	defaultSubChannel  = "open"
-	openSignSecret     = "e7b24b112a44fdd9ee93bdf998c6ca0e"
-	openClientID       = "e4757e933b6486c08ed206ecb6d5d9e684fcb4e2"
-	openClientSecret   = "885fd3231f1c1e37c9f462261a09b8c38cde0c2b"
-	openClientSecretQA = "b11b8fff1c75a5d227c8cc93aaeb0bb70c8eee47"
+	authTypeCookie    = "cookie"
+	authTypeAPIKey    = "api_key"
+	openEnvProd       = "prod"
+	defaultSubChannel = "open"
+	openSignSecret    = "e7b24b112a44fdd9ee93bdf998c6ca0e"
 )
 
 type BaseResp struct {
@@ -237,12 +234,21 @@ type OpenNode struct {
 	SrcPic     string      `json:"srcpic"`
 }
 
-func (n OpenNode) toObj(parentPath string) model.Obj {
+func (n OpenNode) objectName() string {
+	// File.getList can return a full path in either name or fname.
+	// Extract the leaf before AList maps slashes in names to pipes.
 	name := firstNonEmpty(strings.TrimSpace(n.Name), strings.TrimSpace(n.FName))
-	objPath := normalizeRemotePath(firstNonEmpty(n.FPath, n.Path))
-	if objPath == "" || !pathLooksLikeObject(objPath, name) {
-		objPath = joinRemotePath(parentPath, name)
+	// Only split rooted pipe paths, preserving names like "a|b.txt".
+	if strings.HasPrefix(name, "|") {
+		name = strings.ReplaceAll(name, "|", "/")
 	}
+	return stdPathBase(strings.TrimRight(name, "/"))
+}
+
+func (n OpenNode) toObj(parentPath string) model.Obj {
+	name := n.objectName()
+	// The list parent is authoritative: path may refer to the parent itself.
+	objPath := joinRemotePath(parentPath, name)
 	isDir := parseOpenDir(n.IsDir, n.Type)
 	thumb := ""
 	if !isDir {

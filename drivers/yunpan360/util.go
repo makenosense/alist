@@ -128,13 +128,6 @@ func openAPIURL(env string) string {
 	}
 }
 
-func openClientSecretForEnv(env string) string {
-	if env == "test" {
-		return openClientSecretQA
-	}
-	return openClientSecret
-}
-
 func phpQueryEscape(raw string) string {
 	escaped := url.QueryEscape(raw)
 	return strings.ReplaceAll(escaped, "~", "%7E")
@@ -189,12 +182,12 @@ func (d *Yunpan360) getOpenAuth(ctx context.Context) (*OpenAuthInfo, error) {
 		SetHeader("Accept", "application/json").
 		SetHeader("api_key", d.APIKey).
 		SetQueryParams(map[string]string{
-			"method":        "Oauth.getAccessTokenByApiKey",
-			"client_id":     openClientID,
-			"client_secret": openClientSecretForEnv(d.EcsEnv),
-			"grant_type":    "authorization_code",
-			"sub_channel":   d.SubChannel,
-			"api_key":       d.APIKey,
+			"method":      "Oauth.getAccessTokenByApiKeyOrQT",
+			"client_env":  d.EcsEnv,
+			"client_src":  "default",
+			"grant_type":  "authorization_code",
+			"sub_channel": d.SubChannel,
+			"api_key":     d.APIKey,
 		})
 
 	res, err := req.Get(reqURL)
@@ -203,14 +196,12 @@ func (d *Yunpan360) getOpenAuth(ctx context.Context) (*OpenAuthInfo, error) {
 	}
 
 	var resp OpenAuthResp
-	if err := utils.Json.Unmarshal(res.Body(), &resp); err != nil {
+	// Error responses may contain data: []; inspect errno before decoding data.
+	if err := decodeBaseResp(res.Body(), &resp); err != nil {
 		return nil, err
 	}
-	if resp.Errno != 0 {
-		if resp.Errmsg == "" {
-			return nil, fmt.Errorf("yunpan auth failed: errno=%d", resp.Errno)
-		}
-		return nil, errors.New(resp.Errmsg)
+	if resp.Data.AccessToken == "" {
+		return nil, errors.New("yunpan auth returned an empty access token")
 	}
 
 	auth := &OpenAuthInfo{
@@ -368,8 +359,7 @@ func (d *Yunpan360) cookieDownloadURLOnce(ctx context.Context, file model.Obj, r
 }
 
 func (d *Yunpan360) cookieRename(ctx context.Context, srcObj model.Obj, newName string) error {
-	path := normalizeRemotePath(srcObj.GetPath())
-	if path == "" {
+	if srcObj.GetPath() == "" {
 		return errors.New("missing object path")
 	}
 	nid := strings.TrimSpace(srcObj.GetID())
@@ -377,15 +367,20 @@ func (d *Yunpan360) cookieRename(ctx context.Context, srcObj model.Obj, newName 
 		return errors.New("missing object id")
 	}
 
-	ownerQID, err := d.resolveCookieOwnerQID(ctx, srcObj, false)
-	if err != nil {
-		return err
+	// The web client defaults owner_qid to "0" for the user's own files.
+	ownerQID := firstNonEmpty(strings.TrimSpace(d.OwnerQID), "0")
+	if obj, ok := srcObj.(*YunpanObject); ok {
+		ownerQID = firstNonEmpty(strings.TrimSpace(obj.OwnerQID), ownerQID)
+	}
+	// newpath is a leaf name. Directories require a slash on both fields.
+	if srcObj.IsDir() {
+		newName = ensureDirSuffix(newName)
 	}
 
 	return d.cookieRequestForm(ctx, "/file/rename", map[string]string{
-		"path":      path,
+		"path":      apiPathForObj(srcObj),
 		"nid":       nid,
-		"newpath":   strings.TrimSuffix(strings.TrimSpace(newName), "/"),
+		"newpath":   newName,
 		"owner_qid": ownerQID,
 	}, nil)
 }
@@ -719,6 +714,7 @@ func (d *Yunpan360) cookieMakeDir(ctx context.Context, fullPath string) (*Cookie
 
 func (d *Yunpan360) openMakeDir(ctx context.Context, fullPath string) (*OpenMkdirResp, error) {
 	var resp OpenMkdirResp
+	// File.mkdir signs and sends the entire directory path, including both slashes.
 	body := map[string]string{"fname": ensureDirAPIPath(fullPath)}
 	err := d.openPOST(ctx, "File.mkdir", body, nil, body, &resp, true)
 	if err != nil {

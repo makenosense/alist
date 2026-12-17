@@ -6,7 +6,7 @@ import (
 )
 
 type Addition struct {
-	Cookie string `json:"cookie" required:"true"`
+	Cookie string `json:"cookie" required:"false" help:"留空并保存即可展示夸克扫码登录二维码（扫码确认后自动获取并保存 Cookie；UC 驱动仍需填写 Cookie）"`
 	driver.RootID
 	OrderBy               string `json:"order_by" type:"select" options:"none,file_type,file_name,updated_at" default:"none"`
 	OrderDirection        string `json:"order_direction" type:"select" options:"asc,desc" default:"asc"`
@@ -15,6 +15,8 @@ type Addition struct {
 	DownConcurrency       int    `json:"down_concurrency" type:"number" default:"3" help:"concurrency of ranged download, 0 to disable ranged download"`
 	DownPartSize          int    `json:"down_part_size" type:"number" default:"10" help:"part size (MB) of ranged download"`
 	AdditionVersion       int
+	// UTDID is generated once for UC and persisted with the storage.
+	UTDID string
 }
 
 type Conf struct {

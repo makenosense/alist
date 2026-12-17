@@ -52,7 +52,7 @@ type HttpRequestFunc func(ctx context.Context, params *HttpRequestParams) (*http
 
 func NewDownloader(options ...func(*Downloader)) *Downloader {
 	d := &Downloader{ //允许不设置的选项
-		PartBodyMaxRetries: DefaultPartBodyMaxRetries,
+		PartBodyMaxRetries: chunkMaxRetries,
 		ConcurrencyLimit:   DefaultConcurrencyLimit,
 	}
 	for _, option := range options {
@@ -112,6 +112,8 @@ type downloader struct {
 	maxPos      int64
 	m2          sync.Mutex
 	readingID   int // 正在被读取的id
+
+	closeOnce sync.Once // interrupt can be called more than once on the same downloader (e.g. via Closers.Close() running twice on the owning FileStream); close(d.chunkChannel) below panics on a repeat call, so guard it
 }
 
 type ConcurrencyLimit struct {
@@ -268,7 +270,7 @@ func (d *downloader) interrupt() error {
 		}
 	}
 	d.cancel(d.err)
-	defer func() {
+	defer d.closeOnce.Do(func() {
 		close(d.chunkChannel)
 		for _, buf := range d.bufs {
 			buf.Close()
@@ -277,7 +279,7 @@ func (d *downloader) interrupt() error {
 			d.concurrency = -d.concurrency
 		}
 		log.Debugf("maxConcurrency:%d", d.cfg.Concurrency+d.concurrency)
-	}()
+	})
 	return d.err
 }
 func (d *downloader) getBuf(id int) (b *Buf) {
@@ -393,7 +395,23 @@ var errCancelConcurrency = fmt.Errorf("cancel concurrency")
 var errOverloadRetry = fmt.Errorf("overload retry")
 
 func (d *downloader) tryDownloadChunk(params *HttpRequestParams, ch *chunk) (int64, error) {
-	resp, err := d.cfg.HttpClient(d.ctx, params)
+	reqCtx := d.ctx
+	var wd *chunkWatchdog
+	if chunkHeaderTimeout > 0 || chunkIdleTimeout > 0 || chunkMinBitsPerSec > 0 {
+		var cancel context.CancelCauseFunc
+		reqCtx, cancel = context.WithCancelCause(d.ctx)
+		defer cancel(nil)
+		wd = newChunkWatchdog(chunkHeaderTimeout, cancel)
+		defer wd.stop()
+	}
+	resp, err := d.cfg.HttpClient(reqCtx, params)
+	if err != nil && wd != nil && wd.fired.Load() && d.ctx.Err() == nil {
+		if resp != nil && resp.Body != nil {
+			resp.Body.Close()
+		}
+		log.Warnf("chunk_%d: no response header within %s, retrying on a new connection", ch.id, chunkHeaderTimeout)
+		return 0, &errNeedRetry{err: errChunkStalled}
+	}
 	if err != nil {
 		if resp == nil {
 			return 0, err
@@ -453,9 +471,22 @@ func (d *downloader) tryDownloadChunk(params *HttpRequestParams, ch *chunk) (int
 		}
 	}
 	d.sendChunkTask(true)
-	n, err := utils.CopyWithBuffer(ch.buf, resp.Body)
+	var body io.Reader = resp.Body
+	if wd != nil {
+		wd.reset(chunkIdleTimeout)
+		body = &watchdogReader{r: resp.Body, w: wd}
+	}
+	n, err := utils.CopyWithBuffer(ch.buf, body)
 
 	if err != nil {
+		if wd != nil && wd.fired.Load() && d.ctx.Err() == nil {
+			if wd.slow.Load() {
+				log.Warnf("chunk_%d: below %.1f Mbps over %s after %d bytes, resuming on a new connection", ch.id, chunkMinBitsPerSec/1e6, chunkRateWindow, n)
+			} else {
+				log.Warnf("chunk_%d: no data for %s after %d bytes, resuming on a new connection", ch.id, chunkIdleTimeout, n)
+			}
+			err = errChunkStalled
+		}
 		return n, &errNeedRetry{err: err}
 	}
 	if n != ch.size {
